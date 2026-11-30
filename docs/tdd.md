@@ -168,9 +168,9 @@ Listagens têm estados de carregando, vazio e erro, com filtros e paginação. F
 
 - IDs opacos, GUID gerados pelo servidor. Não autorizam por si só.
 - Tabelas da empresa: `Id`, `EmpresaId`, criação e alteração em UTC, e `rowversion` nas entidades mutáveis. Cadastros excluíveis têm `ExcluidoEmUtc`. Aluguel concluído ocultado recebe essa marca e conserva o contrato.
-- A chave alternativa `(EmpresaId, Id)` sustenta FKs compostas nas relações de negócio, inclusive itens, foto e demonstrativo.
+- A chave alternativa `(EmpresaId, Id)` sustenta FKs compostas nas relações de negócio, inclusive itens, fotos e fechamentos. O vínculo entre fechamento e revisão inclui também `AluguelId`.
 - Documentos e placa têm forma normalizada para comparação. Pontuação é apresentação. Strings têm tamanho máximo no schema e no OpenAPI, definido com amostras válidas na SDD. Não truncar em silêncio um dado exigido pelo PRD.
-- Preços unitários em `decimal(19,6)`; totais e componentes arredondados em `decimal(19,2)`; litros e capacidade em `decimal(12,3)`; quilômetros, franquia e hodômetros como inteiros não negativos. Validar limite e overflow antes de multiplicar. Não arredondar a entrada em silêncio.
+- Preços unitários em `decimal(19,6)`; valor do plano, parcelas conhecidas e valores dos itens na estimativa contratada em `decimal(28,2)`; valores brutos do fechamento em `decimal(26,9)`; valores finais arredondados, total e caução em `decimal(19,2)`; litros e capacidade em `decimal(12,3)`; quilômetros, franquia e hodômetros como inteiros não negativos. Validar limite e overflow antes de multiplicar. Não arredondar a entrada em silêncio.
 - Instantes em `datetimeoffset` UTC. Validade de CNH em `date`. Nenhuma diária é contada por mudança de data no calendário.
 
 ### 4.2 Modelo lógico
@@ -178,25 +178,25 @@ Listagens têm estados de carregando, vazio e erro, com filtros e paginação. F
 | Entidade | Campos e relações relevantes |
 | --- | --- |
 | Empresa | ID técnico. Não exigir nome empresarial, CNPJ ou dado além do RF-01 |
-| Usuario Identity | `EmpresaId` único, username normalizado único na plataforma, e-mail e hash de senha. Uma conta por empresa |
-| Sessao / Refresh | Usuário, empresa, versão de acesso, expiração absoluta e revogação. Hash do refresh, família e consumo para detectar reúso |
+| UsuarioIdentity | `EmpresaId` único, username normalizado único na plataforma, e-mail e hash de senha. Uma conta por empresa |
+| Sessao / RefreshTokenRegistro | Sessão com usuário, empresa, versão de acesso, expiração absoluta e revogação. Registros de refresh vinculados à sessão, com hash, família, consumo e revogação |
 | Grupo | Nome, planos e veículos |
 | Plano | Grupo, modalidade Diário, Controlado ou Livre, diária e parâmetros da modalidade. No máximo uma configuração por modalidade e grupo |
-| Veiculo | Campos do RF-06, grupo, combustível, capacidade e referência opcional à foto ativa. A ausência da foto não impede gravar o veículo |
-| FotoObjeto | Empresa, veículo, URL estável da API, bucket e chave gerados internamente, MIME, tamanho, hash e estado do upload. Sem bytes na linha |
+| Veiculo | Campos do RF-06, grupo, combustível e capacidade. A ausência da foto não impede gravar o veículo |
+| FotoObjeto | Empresa, veículo, URL relativa da API, depósito, chave privada, MIME, tamanho, hash e estado. A foto ativa é identificada pelo estado `Ativa`. A compensação usa `TentativasCompensacao` e `RetomarAposUtc`. Sem bytes na linha |
 | Cliente | Tipo PF ou PJ, dados comuns, endereço e e-mail opcional. Documentos conforme o tipo |
-| VinculoCliente | Relação PF–PJ de clientes da mesma empresa, sem conta e sem responsabilidade de funcionário |
+| VinculoPfPj | Relação PF–PJ de clientes da mesma empresa, sem conta e sem responsabilidade de funcionário |
 | Condutor | Cliente contratante, CPF, CNH, validade e contatos do RF-09. Pessoa física |
 | TaxaServico | Nome, preço e modalidade fixa ou diária. O contrato guarda cópia |
-| PrecoSeguro | Empresa, tipo Cliente ou Terceiros, e preço diário |
+| SeguroConfiguracao | Um preço diário por empresa e tipo: Cliente ou Terceiros |
 | PrecoCombustivel | Empresa, tipo, preço unitário e início de vigência UTC gerado pelo servidor |
-| Aluguel | Estado, cliente, condutor, veículo, plano, saída, previsão, retorno, hodômetros, litros finais, caução e versão |
-| ContratoSnapshot | Dados exibíveis do contratante, do condutor, do veículo, do grupo, do plano e dos parâmetros, copiados por versão contratual |
-| ItemContratado | Identidade de origem, nome, categoria, modalidade e preço capturado. Origem na contratação, na edição ou na devolução |
-| Demonstrativo / Componente | Estimativa ou final, versão da regra, entradas, D, K, franquia, preços, valores brutos, arredondados e total. O final é imutável |
+| Aluguel | Estado, cliente, condutor, veículo, plano, saída registrada pelo servidor e número da revisão atual |
+| ContratoSnapshot | Revisão numerada do aluguel, com dados do contratante, do condutor, do veículo, do grupo e do plano, parâmetros contratados, retorno previsto e hodômetro inicial. Guarda diárias estimadas, valor do plano, franquia total quando aplicável, parcelas conhecidas e caução |
+| ItemContratado | Taxa ou seguro de origem, nome, categoria, modalidade, preço unitário capturado e valor calculado. Pertence à revisão gravada na contratação ou na edição |
+| FechamentoAluguel | Resultado imutável da devolução, vinculado ao aluguel e à revisão usada. Guarda versão da regra, retorno real, hodômetros, capacidade, litros restantes e a repor, diárias, quilômetros rodados e cobrados, franquia, preço e vigência de combustível aplicados, valores brutos e arredondados do plano, combustível e multa, total e caução |
+| ItemFechamentoAluguel | Taxa ou seguro apurado no fechamento, com origem, nome, categoria, modalidade, quantidade, preço unitário, valor bruto e valor arredondado. Inclui as taxas acrescentadas na devolução, com sua versão |
 | Auditoria | Empresa, ator, instante, ação, entidade, ID, correlação e campos alterados, sem valores pessoais |
-| ComandoIdempotente | Empresa, ator, operação, chave, hash do comando, estado e referência ao resultado persistido |
-| TrabalhoObjeto | Compensação ou remoção de objeto, com chave, tentativas e próximo processamento. Sem URL assinada |
+| RegistroIdempotenciaAluguel | Empresa, usuário, operação, chave, hash do comando, revisão, fechamento quando houver e versão original da resposta |
 
 ```mermaid
 erDiagram
@@ -212,22 +212,29 @@ erDiagram
     PLANO ||--o{ ALUGUEL : precifica
     VEICULO ||--o{ FOTO_OBJETO : versiona
     ALUGUEL ||--o{ CONTRATO_SNAPSHOT : preserva
-    ALUGUEL ||--o{ ITEM_CONTRATADO : contrata
-    ALUGUEL ||--o{ DEMONSTRATIVO : demonstra
-    DEMONSTRATIVO ||--o{ COMPONENTE : discrimina
+    CONTRATO_SNAPSHOT ||--o{ ITEM_CONTRATADO : contem
+    ALUGUEL ||--o| FECHAMENTO_ALUGUEL : encerra
+    CONTRATO_SNAPSHOT ||--o| FECHAMENTO_ALUGUEL : fundamenta
+    FECHAMENTO_ALUGUEL ||--o{ ITEM_FECHAMENTO_ALUGUEL : discrimina
 ```
 
 O diagrama omite tabelas transversais. Cada aluguel guarda um cliente, um condutor, um veículo e um plano. CNH no cliente PF não elimina o condutor nem o vínculo do RF-10. Relação PF–PJ não torna todos os condutores elegíveis: o condutor selecionado precisa estar vinculado ao contratante.
 
+A contratação já grava a primeira revisão. A revisão referencia o aluguel por `(EmpresaId, AluguelId)` e cada item contratado referencia a revisão por `(EmpresaId, RevisaoId)`. Há no máximo um fechamento por aluguel. O fechamento referencia o aluguel por `(EmpresaId, AluguelId)` e a revisão por `(EmpresaId, AluguelId, RevisaoId) → ContratoSnapshot(EmpresaId, AluguelId, Id)`, garantindo que a revisão é do mesmo aluguel. Cada item final referencia seu fechamento por `(EmpresaId, FinalId)`. Também são compostas com `EmpresaId` as FKs da revisão para os cadastros, dos itens para a taxa ou o seguro de origem e do fechamento para o preço de combustível aplicado.
+
+Cada foto referencia um veículo por `(EmpresaId, VeiculoId)`. O veículo pode ter várias fotos registradas, com no máximo uma ativa.
+
 ### 4.3 Invariantes e índices
 
 - Username normalizado é único na plataforma. `EmpresaId` é único no usuário. O registro cria empresa e usuário na mesma transação e não deixa empresa órfã se falhar.
-- Placa, CPF de cliente PF, CNPJ de cliente PJ e CPF de condutor são únicos entre registros ativos da mesma empresa, por índice filtrado em que `ExcluidoEmUtc` é nulo. A exclusão lógica libera o identificador para um registro novo, que é outra identidade. Contratos, snapshots e demonstrativos permanecem ligados ao ID original, não ao identificador reaproveitado. Conflito entre ativos informa o impedimento e não restaura nem sobrescreve o registro excluído.
+- Placa, CPF de cliente PF, CNPJ de cliente PJ e CPF de condutor são únicos entre registros ativos da mesma empresa, por índice filtrado em que `ExcluidoEmUtc` é nulo. A exclusão lógica libera o identificador para um registro novo, que é outra identidade. Contratos, snapshots e fechamentos permanecem ligados ao ID original, não ao identificador reaproveitado. Conflito entre ativos informa o impedimento e não restaura nem sobrescreve o registro excluído.
 - O mesmo CPF pode existir como cliente e como condutor quando o RF-09 já permite, inclusive quando o cliente PF é o próprio condutor. Essa coincidência não afrouxa a unicidade dentro de cada papel.
 - `(EmpresaId, GrupoId, Modalidade)` é único para planos. Atualizar a configuração; não duplicar a modalidade.
 - Índice único filtrado `(EmpresaId, VeiculoId)` no estado Em aberto. Um aluguel aberto não pode ser ocultado. A exclusão lógica de veículo não substitui essa regra.
 - Índices para `(EmpresaId, Estado, SaidaUtc, Id)`, `(EmpresaId, GrupoId, Id)`, vínculos de cadastro com aluguel aberto e vigência de combustível `(EmpresaId, Tipo, InicioVigenciaUtc)`.
-- Constraint de item impede repetir a mesma taxa ou o mesmo seguro pela mesma identidade de origem no aluguel. Taxa já contratada não entra de novo na devolução.
+- Índices únicos de revisão por `(EmpresaId, AluguelId, Numero)` e de fechamento por `(EmpresaId, AluguelId)`.
+- Índices únicos filtrados impedem repetir uma taxa pela origem ou um seguro pela categoria dentro da mesma revisão ou do mesmo fechamento. Taxa já contratada não entra de novo na devolução.
+- Índice único em `(EmpresaId, VeiculoId)` para fotos no estado `Ativa`.
 - Checks de valor não negativo, capacidade positiva, campos próprios de cada modalidade, retorno previsto posterior à saída, litros dentro da capacidade contratada e hodômetros válidos. O domínio valida, e o banco reforça o que for expressável.
 - FKs de contrato sem cascade físico. A exclusão lógica aplica os bloqueios de RF-04 a RF-11. Plano usado em qualquer aluguel não é excluível.
 
@@ -235,11 +242,11 @@ O diagrama omite tabelas transversais. Cada aluguel guarda um cliente, um condut
 
 O snapshot não depende de join com o cadastro atual para mostrar o contrato. Na contratação, copiar nomes e documentos necessários, identificação do veículo, capacidade, tipo de combustível, plano e preços. Editar cadastro não reescreve contrato existente. Excluir o cadastro também não reescreve o contrato: o histórico continua no registro original, mesmo que um cadastro novo reuse o documento ou a placa.
 
-Edição de aluguel gera revisão. Itens mantidos conservam o valor. Itens substituídos ou incluídos capturam o preço atual e os dados novos pertinentes. Revisões anteriores continuam auditáveis. Só a revisão corrente conduz a devolução. Aluguel concluído e demonstrativo final não têm rota de edição nem de reabertura.
+Edição de aluguel gera revisão. Itens mantidos conservam o preço unitário contratado; o valor é recalculado conforme a quantidade da nova revisão. Itens substituídos ou incluídos capturam o preço atual e os dados novos pertinentes. Revisões anteriores continuam auditáveis. Só a revisão corrente conduz a devolução. Aluguel concluído e fechamento não têm rota de edição nem de reabertura.
 
 Preço de combustível é append-only. A configuração acrescenta vigência a partir do relógio do servidor e não altera período passado. Na devolução retroativa, usar o último preço cujo início de vigência seja menor ou igual ao retorno real informado. Se não existir, bloquear cálculo e conclusão. Não aplicar preço posterior em silêncio. Não permitir vigências sobrepostas de forma ambígua. Empate resolve-se pela ordem serial da alteração e pelo identificador da versão.
 
-O demonstrativo final copia o preço e a versão de combustível aplicados, os demais preços, as entradas, os componentes, a regra e os instantes. Ocultar aluguel concluído não apaga essas informações. Consulta histórica inclui ocultos só por opção explícita e autorizada. O filtro de exclusão não desliga o isolamento por empresa.
+O fechamento grava o preço e a versão de combustível aplicados, os dados da devolução, a versão da regra, os valores apurados e os itens finais. A API monta o demonstrativo final a partir do fechamento, de seus itens e dos parâmetros do plano na revisão vinculada. Ocultar aluguel concluído não apaga essas informações. Consulta histórica inclui ocultos só por opção explícita e autorizada. O filtro de exclusão não desliga o isolamento por empresa.
 
 ### 4.5 Transações e concorrência
 
@@ -247,7 +254,7 @@ Na v1, toda mutação de negócio da empresa começa com transação e bloqueio 
 
 O índice único continua sendo a defesa final contra duas locações abertas do mesmo veículo. `rowversion` na raiz Aluguel e nas entidades mutáveis detecta tela desatualizada. Alterar item incrementa também a versão da raiz. A transação é curta e não inclui chamada ao R2, processamento de imagem nem interação humana.
 
-Disponibilidade é a inexistência de aluguel Em aberto, não um booleano redundante no veículo. Criar e ocupar são a mesma inserção. Concluir e liberar são a mesma transição confirmada. Troca de veículo em aluguel aberto revalida o novo, libera o anterior e altera os snapshots na mesma transação. A saída original é imutável. Edição não cria reserva nem desloca o início para o futuro.
+Disponibilidade é a inexistência de aluguel Em aberto, não um booleano redundante no veículo. Criar e ocupar são a mesma inserção. Concluir e liberar são a mesma transição confirmada. Troca de veículo em aluguel aberto revalida o novo, libera o anterior e grava uma nova revisão na mesma transação. A saída original é imutável. Edição não cria reserva nem desloca o início para o futuro.
 
 Alterar cliente PF que também é condutor exige CNH coerente em todos os registros correspondentes: atualização coordenada quando permitida; se o condutor tiver aluguel aberto, rejeitar mudança incompatível. Revalidar documento e vínculo em toda alteração relevante do aluguel. A devolução não revalida vencimento de CNH ocorrido depois da contratação. Atualização genérica não contorna esse serviço.
 
@@ -283,7 +290,7 @@ O serviço puro de domínio produz estimativa e valor final. Somente o servidor 
 
 `B` é um componente monetário. Registrar os termos de diária e quilômetro para explicação, somar os brutos e arredondar `B` antes da multa. Não arredondar cada termo intermediário de um modo que mude `B`. Cada taxa, cada seguro, o combustível e a multa são componentes separados, arredondados antes do total. Persistir o bruto com precisão suficiente, sem reduzir em silêncio o valor usado.
 
-A estimativa devolve as parcelas conhecidas e um indicador de incompletude. Diário e Controlado têm quilômetros pendentes. Combustível e eventual atraso não ficam garantidos na contratação. O plano Livre elimina a pendência de quilômetro e não transforma a reposição futura em preço definitivo. A caução nunca compõe subtotal nem total.
+A prévia da contratação devolve as parcelas conhecidas e um indicador de incompletude, sem gravar dados. Na criação e na edição, o servidor calcula a estimativa e grava as parcelas conhecidas em `ContratoSnapshot` e os preços unitários e valores dos adicionais em `ItemContratado`. Diário e Controlado têm quilômetros pendentes. Combustível e eventual atraso não ficam garantidos na contratação. O plano Livre elimina a pendência de quilômetro e não transforma a reposição futura em preço definitivo. A caução nunca compõe subtotal nem total.
 
 Data e hora da API entram em ISO 8601 com offset explícito. O servidor normaliza para UTC e valida a correspondência com o fuso do negócio quando a entrada representar horário local. A UI converte de forma explícita e não depende do fuso do dispositivo. Rejeitar horário local inexistente e exigir desambiguação na transição de fuso. CNH válida até o dia local do retorno previsto é elegível nesse dia. O relógio de teste cobre offsets e transições históricas e não fixa São Paulo como UTC−3 para todas as datas.
 
@@ -322,13 +329,13 @@ O registro público tem rate limit obrigatório (DT-20). Os números do login n�
 | `GET/PUT /configuracoes/seguros/{tipo}` | preço diário por tipo, ou indicação de não configurado | Não criar preço implícito zero. Preço zero explícito é permitido |
 | `GET/PUT /configuracoes/combustiveis/{tipo}` | preço e vigência atribuída pelo servidor | PUT acrescenta versão vigente e não edita o passado |
 | `GET /alugueis` e `GET /alugueis/{id}` | listagem do RF-16, contrato e demonstrativo | Filtros de estado, veículo, período e inclusão explícita de ocultos |
-| `POST /alugueis/estimativas` | dados de contratação, sem saída editável → parcelas conhecidas | Não ocupa veículo. Informa que a criação recalcula |
+| `POST /alugueis/estimativas` | dados de contratação, sem saída editável → parcelas conhecidas | Sem gravação nem ocupação do veículo. A criação recalcula |
 | `POST /alugueis` | cliente, condutor, veículo, plano, retorno previsto, hodômetro inicial, taxas e seguros → aberto | O servidor captura saída e preços. Exige idempotência |
 | `PUT /alugueis/{id}` | campos editáveis da contratação, sem saída, estado ou valor final → revisão atual | Só Em aberto, com ETag. Item mantido preserva preço; item novo usa o preço atual |
 | `POST /alugueis/{id}/devolucao/previa` | retorno real, hodômetro final, litros e taxas adicionais → cálculo proposto | Não conclui. Devolve as versões usadas |
 | `POST /alugueis/{id}/devolucao` | os mesmos dados e as versões aceitas na prévia → final | ETag e idempotência. Se preço ou configuração mudou, 409 e nova prévia |
 | `DELETE /alugueis/{id}` | sem body → ocultação lógica | Só concluído. Não apaga contrato |
-| `PUT/GET/DELETE /veiculos/{id}/foto` | multipart no upload, leitura binária e remoção lógica da referência | Somente na F5. Empresa da sessão e bloqueio se houver aluguel aberto. Nunca aceitar URL externa |
+| `PUT/GET/DELETE /veiculos/{id}/foto` | multipart no upload, leitura binária e mudança da foto ativa para `Retida` na remoção | Somente na F5. Empresa da sessão e bloqueio de alteração se houver aluguel aberto. Nunca aceitar URL externa |
 
 Os campos obrigatórios são os do PRD. A API não torna e-mail obrigatório no cliente nem no condutor, não acrescenta dado empresarial e não dispensa o condutor. Validade de CNH, CPF e CNPJ são validações dos dados informados, sem consulta oficial.
 
@@ -342,17 +349,17 @@ sequenceDiagram
     participant DB as SQL Server
     Adm->>UI: Confirmar contratação
     UI->>API: POST aluguel, bearer e Idempotency-Key
-    API->>DB: Reconsultar sessão, conta e versão; transação e lock da Empresa
+    API->>DB: Reconsultar sessão, conta e versão, abrir transação e bloquear a Empresa
     API->>DB: Replay, vínculos, documentos, preços e disponibilidade
-    API->>DB: Inserir aberto, snapshots, estimativa, auditoria e resultado
+    API->>DB: Inserir aluguel aberto, revisão com valores estimados, itens, auditoria e registro idempotente
     DB-->>API: Commit, com o índice único protegendo o veículo
     API-->>UI: 201, ETag e parcelas conhecidas
     Adm->>UI: Informar devolução e aceitar a prévia
     UI->>API: POST devolução, If-Match, chave e versões da prévia
     API->>DB: Sessão, transação, lock, replay, estado e versões
     API->>API: Calcular com preços e entradas validados
-    API->>DB: Final imutável, estado Concluído, auditoria e resultado
-    DB-->>API: Commit; o veículo deixa de ter aluguel aberto
+    API->>DB: Gravar fechamento imutável e seus itens, estado Concluído, auditoria e registro idempotente
+    DB-->>API: Commit, o veículo deixa de ter aluguel aberto
     API-->>UI: 200 e demonstrativo final
 ```
 
@@ -375,10 +382,10 @@ Esta seção é o desenho que a F5 implementa. A F2 não envia, não lê e não 
 1. Autorizar sessão e empresa e validar o ETag do veículo. Limitar o corpo a 5 MiB. Validar assinatura, dimensões positivas e o produto largura × altura até 16 milhões de pixels antes de alocar. Aceitar só JPEG e PNG estáticos. Rejeitar arquivo truncado, animação e formato divergente. Reencodar os pixels para remover EXIF e outros metadados. Limitar também a saída, a memória, o tempo e a concorrência do processamento. Reencodar não é antivírus.
 2. Criar registro pendente numa transação curta, com chave aleatória por empresa e upload. Pendência não é foto ativa e não aparece na listagem.
 3. Enviar a imagem saneada ao R2 fora da transação. Confirmar o objeto esperado. Retry usa a mesma chave, nunca o nome original nem um documento.
-4. Nova transação com o lock da empresa: revalidar veículo, ETag e ausência de aluguel aberto. Ativar a referência só depois que o objeto existir, atualizar a versão do veículo e auditar. Se o veículo foi alugado ou alterado durante o upload, não ativar e agendar compensação.
-5. Na substituição, tornar a referência anterior inacessível na API e registrar o trabalho de remoção. A exclusão física depende da política de retenção, que o PRD ainda não aprova. Não apagar objeto ainda necessário ao histórico. Falha ou reinício deixa pendência identificável.
+4. Nova transação com o lock da empresa: revalidar veículo, ETag e ausência de aluguel aberto. Após confirmar o objeto, tornar a foto anterior `Retida`, se houver, mudar a nova para `Ativa`, atualizar a versão do veículo e auditar. Se o veículo foi alugado ou alterado durante o upload, a nova foto não é ativada e a pendência fica sujeita à compensação.
+5. Na remoção, mudar a foto ativa para `Retida`, atualizar a versão do veículo e auditar. Fotos retidas deixam de ser acessíveis pela API e ficam fora da compensação. A exclusão física dessas fotos depende da política de retenção, que o PRD ainda não aprova. Não apagar objeto ainda necessário ao histórico.
 
-A compensação fica durável no SQL, com tentativas e remoção idempotente. Não há laço contínuo nem health check só para manter o SQL acordado. Pendências são retomadas na inicialização da API ou na operação seguinte. Limpeza não inclui objeto ativo. Falha final fica registrada e não some em silêncio. Backup e restauração conjuntos de referências e objetos continuam pendência da seção 9, sem meta numérica.
+A compensação fica durável no próprio `FotoObjeto`, com estado, tentativas e data de retomada. Uma operação de upload ou remoção pode retomar uma foto pendente ou órfã cujo prazo tenha vencido. A remoção é idempotente; falha ou reinício deixa pendência identificável, e a falha final fica registrada. Não há laço contínuo nem health check só para manter o SQL acordado. Backup e restauração conjuntos de referências e objetos continuam pendência da seção 9, sem meta numérica.
 
 A leitura é GET autenticado na API: sessão, `EmpresaId`, streaming do objeto esperado, MIME saneado, `nosniff` e `Cache-Control: private, no-store`. O Angular obtém o blob com o bearer e cria object URL temporária, revogada ao sair da tela ou no logout. `<img src>` direto não envia `Authorization`. Não persistir object URL, URL assinada nem URL pública. A URL gravada é relativa à API. Bucket e chave são metadados internos. Não redirecionar o navegador ao armazenamento.
 
