@@ -19,7 +19,9 @@ Sistema web Full Stack para a gestão administrativa de locadoras de veículos. 
 </p>
 
 <p align="center">
-  <strong><a href="https://icy-grass-02c6dce0f.3.azurestaticapps.net">🌐 Acessar a aplicação publicada</a></strong>
+  <a href="https://icy-grass-02c6dce0f.3.azurestaticapps.net/">
+    <img src="https://img.shields.io/badge/🌐_ACESSAR_APLICAÇÃO_PUBLICADA-4169A1?style=for-the-badge" alt="Acessar aplicação publicada">
+  </a>
 </p>
 
 ---
