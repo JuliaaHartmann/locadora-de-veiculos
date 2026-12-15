@@ -15,6 +15,15 @@ const label = (p, name) => p.getByLabel(name, { exact: true });
 const disponivel = (alvo, seletor) => alvo.and(alvo.page().locator(seletor));
 const acionar = alvo => disponivel(alvo, ':is(button:enabled, a[href])').press('Enter');
 const marcar = alvo => disponivel(alvo, 'input:enabled').press('Space');
+const botaoLiberado = 'button:enabled:not([aria-disabled="true"])';
+const aguardarFimDaOperacao = p => disponivel(btn(p, 'Sair'), botaoLiberado).waitFor();
+async function selecionarAba(p, nome) {
+  const aba = p.getByRole('tab', { name: nome, exact: true });
+  await acionar(disponivel(aba, botaoLiberado));
+  const painel = p.getByRole('tabpanel', { name: nome, exact: true });
+  await painel.waitFor();
+  return painel;
+}
 async function digitar(alvo, texto) {
   await alvo.press('Control+a');
   await alvo.press('Backspace');
@@ -95,6 +104,10 @@ async function prepararCadastros(p, origem, placa) {
   await selecionar(label(p, 'Combustível'), 'Gasolina');
   const [v] = await Promise.all([resposta(p, '/veiculos', 'POST', 201), acionar(btn(p, 'Salvar'))]);
   const veiculo = await v.json();
+  await p.getByRole('region', { name: 'Tabela de veículos', exact: true })
+    .getByRole('cell', { name: placa, exact: true }).waitFor();
+  // A operação só é liberada depois que a Frota termina de atualizar a lista e as opções.
+  await aguardarFimDaOperacao(p);
   await nav(p, 'Pessoas', '/pessoas', origem);
   await acionar(btn(p, 'Cadastrar'));
   await selecionar(label(p, 'Tipo'), 'PJ');
@@ -103,10 +116,11 @@ async function prepararCadastros(p, origem, placa) {
     await digitar(label(p, campo), valor);
   const [cl] = await Promise.all([resposta(p, '/clientes', 'POST', 201), acionar(btn(p, 'Salvar cadastro'))]);
   const cliente = await cl.json();
-  await acionar(btn(p, 'Condutores')); await acionar(btn(p, 'Cadastrar'));
+  const painelCondutores = await selecionarAba(p, 'Condutores');
+  await acionar(btn(painelCondutores, 'Cadastrar'));
   await label(p, 'Cliente vinculado').locator(`option[value="${cliente.id}"]`).waitFor({ state: 'attached' });
   await selecionar(label(p, 'Cliente vinculado'), cliente.id);
-  for (const [campo, valor] of [['Nome', 'Condutora Exemplo'], ['E-mail', 'condutora@example.invalid'], ['CPF', '52998224725'],
+  for (const [campo, valor] of [['Nome', 'Condutora Exemplo'], ['E-mail (opcional)', 'condutora@example.invalid'], ['CPF', '52998224725'],
     ['CNH', 'CNH-SINTETICA'], ['Telefone', '0000']]) await digitar(label(p, campo), valor);
   const validade = label(p, 'Validade da CNH'), anoValidade = new Date().getUTCFullYear() + 2;
   // Chromium em pt-BR avança os segmentos dia/mês/ano enquanto recebe as teclas.
@@ -115,20 +129,22 @@ async function prepararCadastros(p, origem, placa) {
   assert.equal(await validade.inputValue(), `${anoValidade}-12-31`);
   const [c] = await Promise.all([resposta(p, '/condutores', 'POST', 201), acionar(btn(p, 'Salvar cadastro'))]);
   const condutor = await c.json();
+  await aguardarFimDaOperacao(p);
   await nav(p, 'Preços', '/precos', origem);
   const preparar = await taxa('Preparação', '30', 'Fixa');
   const suporte = await taxa('Suporte de viagem', '10', 'Diária');
-  await acionar(btn(p, 'Seguros'));
-  for (const [tipo, valor] of [['Cliente', '5'], ['Terceiros', '7']]) {
-    const artigo = p.locator('article', { hasText: tipo === 'Cliente' ? /do cliente/i : /de terceiros/i });
-    await acionar(artigo.getByRole('button', { name: 'Configurar preço' }));
+  const painelSeguros = await selecionarAba(p, 'Seguros');
+  for (const [tipo, nome, valor] of [['Cliente', 'Seguro do cliente', '5'], ['Terceiros', 'Seguro de terceiros', '7']]) {
+    const artigo = painelSeguros.getByRole('article', { name: nome, exact: true });
+    await acionar(btn(artigo, `Configurar preço do ${nome.toLowerCase()}`));
     await digitar(label(p, 'Preço diário (R$)'), valor);
     await Promise.all([resposta(p, `/configuracoes/seguros/${tipo}`, 'PUT', 200), acionar(btn(p, 'Salvar'))]);
   }
+  await aguardarFimDaOperacao(p);
   return { plano, veiculo, cliente, condutor, preparar, suporte };
 
   async function taxa(nome, preco, modalidade) {
-    await acionar(btn(p, 'Cadastrar taxa'));
+    await acionar(btn(p.getByRole('tabpanel', { name: 'Taxas e serviços', exact: true }), 'Cadastrar'));
     await digitar(label(p, 'Nome'), nome); await digitar(label(p, 'Preço (R$)'), preco);
     await selecionar(label(p, 'Modalidade'), modalidade);
     const [t] = await Promise.all([resposta(p, '/taxas-servicos', 'POST', 201), acionar(btn(p, 'Salvar'))]);
@@ -169,16 +185,16 @@ async function jornada(contexto, origem, sufixo, worker) {
     await acionar(btn(p, 'Calcular estimativa'));
     await esperar(p, 'app-demonstrativo-aluguel', 'R$ 254,00');
     const [criado] = await Promise.all([resposta(p, '/alugueis', 'POST', 201), acionar(btn(p, 'Confirmar contratação'))]);
-    const { id } = await criado.json();
+    const { id, numeroExibicao } = await criado.json();
     const rota = `/alugueis/${id}`;
-    await esperar(p, '#aviso-alugueis', 'Contratação confirmada');
+    await esperar(p, '#aviso-alugueis', `Contratação do aluguel ${numeroExibicao} confirmada.`);
     assert.equal((await (await get('/veiculos?disponiveis=true')).json()).total, 0);
     await acionar(btn(p, 'Editar aluguel'));
     await p.locator('#aluguel-hodometro').waitFor();
     const era = await p.locator('#aluguel-hodometro').inputValue();
     assert.equal(era, '21430');
     await Promise.all([resposta(p, rota, 'PUT', 200), acionar(btn(p, 'Salvar alterações'))]);
-    await esperar(p, '#aviso-alugueis', 'Alterações salvas');
+    await esperar(p, '#aviso-alugueis', `Alterações do aluguel ${numeroExibicao} salvas.`);
     await acionar(btn(p, 'Registrar devolução'));
     await heading(p, 'Registrar devolução').waitFor();
     const litros = label(p, 'Litros restantes (L)'), odometro = label(p, 'Hodômetro final (km)');
@@ -192,6 +208,7 @@ async function jornada(contexto, origem, sufixo, worker) {
     await digitar(litros, '50');
     await acionar(btn(p, 'Calcular prévia'));
     await esperar(p, '#erros-devolucao', 'Sem preço de combustível aplicável');
+    await esperar(p, '#erros-devolucao', 'Não há preço de Gasolina vigente no retorno real.');
     await put('/configuracoes/combustiveis/Gasolina', { preco: '6' });
     await digitar(litros, '40,000');
     await marcar(p.getByRole('checkbox', { name: /Suporte de viagem/ }));
@@ -222,27 +239,44 @@ async function jornada(contexto, origem, sufixo, worker) {
     assert.equal(await litros.isDisabled(), true);
     await acionar(btn(p, 'Repetir confirmação'));
     await heading(p, 'Demonstrativo final').waitFor();
-    await foco(p, '#aviso-alugueis');
+    await foco(p, '#titulo-alugueis');
+    await esperar(p, '#anuncio-alugueis', `Devolução do aluguel ${numeroExibicao} concluída.`);
     assert.ok(envios[0].chave); assert.deepEqual(envios, [envios[0], envios[0]]);
     assert.equal(await btn(p, 'Editar aluguel').count(), 0);
     assert.equal(await btn(p, 'Registrar devolução').count(), 0);
     const finalAntes = await p.locator('app-demonstrativo-devolucao').innerText();
     assert.match(finalAntes, /R\$ 354,00/); assert.match(finalAntes, /R\$ 1\.000,00/);
     assert.equal((await (await get('/veiculos?disponiveis=true')).json()).total, 1);
-    await acionar(btn(p, 'Ocultar da operação'));
+    await acionar(btn(p, 'Ocultar aluguel'));
+    const ocultacao = p.getByRole('dialog', { name: 'Ocultar aluguel', exact: true });
+    await ocultacao.getByText(`O aluguel ${numeroExibicao} (${dados.veiculo.placa}) sairá da consulta padrão.`,
+      { exact: true }).waitFor();
+    await Promise.all([resposta(p, rota, 'DELETE', 204), acionar(btn(ocultacao, 'Ocultar aluguel'))]);
     await esperar(p, '#aviso-alugueis', 'O contrato e o demonstrativo foram preservados');
     await esperar(p, '#resultado-alugueis', 'Nenhum aluguel encontrado');
     assert.equal((await get(rota)).status(), 404);
     await selecionar(label(p, 'Situação'), 'Concluido');
     await marcar(label(p, 'Incluir aluguéis ocultos'));
     await acionar(btn(p, 'Filtrar'));
-    await p.getByRole('row').filter({ hasText: id }).filter({ hasText: 'Oculto' }).waitFor();
+    const linhaOculta = p.getByRole('region', { name: 'Tabela de aluguéis', exact: true }).getByRole('row')
+      .filter({ has: p.getByRole('rowheader', { name: numeroExibicao, exact: true }) })
+      .filter({ has: p.getByText('Oculto', { exact: true }) });
+    await linhaOculta.waitFor();
     await foco(p, '#resultado-alugueis');
     if (sufixo === 'A') await reflowEZoom(p, contexto, worker, origem, 'historico');
-    await acionar(btn(p, `Consultar aluguel ${id}`));
+    const consultar = btn(linhaOculta, `Consultar aluguel ${numeroExibicao}`);
+    assert.equal(await consultar.getAttribute('data-consultar'), id);
+    const [historico] = await Promise.all([
+      resposta(p, `${rota}?incluirOcultos=true`, 'GET', 200),
+      acionar(consultar),
+    ]);
+    const contratoOculto = await historico.json();
+    assert.equal(contratoOculto.id, id);
+    assert.equal(contratoOculto.numeroExibicao, numeroExibicao);
+    assert.equal(contratoOculto.oculto, true);
     await heading(p, 'Demonstrativo final').waitFor();
     assert.equal(await p.locator('app-demonstrativo-devolucao').innerText(), finalAntes);
-    assert.equal(await btn(p, 'Ocultar da operação').count(), 0);
+    assert.equal(await btn(p, 'Ocultar aluguel').count(), 0);
     for (const outro of jornadas)
       assert.equal((await get(`${outro.rota}?incluirOcultos=true`)).status(), 404);
     assert.equal(await p.locator('input[type=file]').count(), 0);
@@ -366,7 +400,7 @@ async function executar() {
     for (const j of jornadas) {
       const outra = jornadas.find(x => x !== j);
       assert.equal((await contexto.request.get(`${api}${outra.rota}?incluirOcultos=true`, { headers: j.auth })).status(), 404);
-      await nav(j.p, 'Painel', '/', j.origem);
+      await nav(j.p, 'Início', '/', j.origem);
       await Promise.all([resposta(j.p, '/session/logout', 'POST', 204), acionar(btn(j.p, 'Sair'))]);
       await j.p.waitForURL(`${j.origem}/login`);
       assert.equal((await contexto.request.get(`${api}${j.rota}?incluirOcultos=true`, { headers: j.auth })).status(), 401);

@@ -119,7 +119,7 @@ async function jornada(contexto, extensao) {
   await page.unroute('**/api/v1/alugueis');
   const lista = await requisitar.get('/alugueis');
   assert.equal(lista.total, 1);
-  const id = lista.items[0].id;
+  const { id, numeroExibicao } = lista.items[0];
   assert.equal((await requisitar.get('/veiculos?disponiveis=true')).total, 1);
 
   await btn(page, 'Editar aluguel').click();
@@ -135,6 +135,8 @@ async function jornada(contexto, extensao) {
   await esperou(page, '#erros-contratacao', 'A edição não foi gravada');
   assert.equal(await page.locator('#aluguel-hodometro').inputValue(), '21600');
   await btn(page, 'Recarregar contrato').click();
+  const descarte = page.getByRole('dialog', { name: 'Descartar alterações?', exact: true });
+  await descarte.getByRole('button', { name: 'Descartar e continuar', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#aluguel-hodometro')?.value === '21500');
   assert.equal(await page.locator('#aluguel-hodometro').inputValue(), '21500');
   await page.locator('#aluguel-veiculo').selectOption(segundo.id);
@@ -165,7 +167,16 @@ async function jornada(contexto, extensao) {
     assert.equal(zoom, 2);
     await page.waitForFunction(largura => innerWidth < largura * .65, larguraSemZoom);
     await verificarReflow();
-    await page.getByRole('button', { name: `Consultar aluguel ${id}` }).click();
+    const consulta = page.getByRole('button', { name: `Consultar aluguel ${numeroExibicao}`, exact: true });
+    assert.equal(await consulta.getAttribute('data-consultar'), id);
+    const [respostaConsulta] = await Promise.all([
+      page.waitForResponse(resposta => resposta.url() === `${api}/alugueis/${id}` &&
+        resposta.request().method() === 'GET' && resposta.status() === 200),
+      consulta.click(),
+    ]);
+    const consultado = await respostaConsulta.json();
+    assert.equal(consultado.id, id);
+    assert.equal(consultado.numeroExibicao, numeroExibicao);
     await page.getByRole('heading', { name: 'Demonstrativo estimado' }).waitFor();
     await verificarReflow();
     await btn(page, 'Editar aluguel').click();
@@ -183,23 +194,32 @@ async function jornada(contexto, extensao) {
   const linhaVeiculo = page.getByRole('row').filter({ hasText: segundo.placa });
   await linhaVeiculo.getByRole('button', { name: 'Editar' }).click();
   await page.getByRole('alert').filter({ hasText: 'não pode ser editado' }).waitFor();
-  await linhaVeiculo.getByRole('button', { name: 'Excluir' }).click();
+  await linhaVeiculo.getByRole('button', { name: `Excluir ${segundo.placa}`, exact: true }).click();
+  const exclusaoVeiculo = page.getByRole('dialog', { name: 'Excluir veículo', exact: true });
+  await exclusaoVeiculo.getByText(`Deseja excluir ${segundo.placa}?`, { exact: true }).waitFor();
+  await exclusaoVeiculo.getByRole('button', { name: 'Excluir', exact: true }).click();
   await page.getByRole('alert').filter({ hasText: 'não pode ser excluído' }).waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('role')), 'alert');
 
   await page.getByRole('link', { name: 'Pessoas', exact: true }).click();
-  await btn(page, 'Condutores').click();
-  await page.getByRole('row').filter({ hasText: condutorCorpo.nome }).getByRole('button', { name: 'Editar' }).click();
+  await page.getByRole('tab', { name: 'Condutores', exact: true }).click();
+  const linhaCondutor = page.getByRole('tabpanel', { name: 'Condutores', exact: true })
+    .getByRole('row').filter({ has: page.getByRole('cell', { name: condutorCorpo.nome, exact: true }) });
+  await linhaCondutor.getByRole('button', { name: `Editar ${condutorCorpo.nome}`, exact: true }).click();
   await page.getByLabel('CNH', { exact: true }).fill('CNH-NOVA-FICTICIA');
   await btn(page, 'Salvar cadastro').click();
   await page.getByRole('alert').filter({ hasText: 'enquanto houver aluguel em aberto' }).waitFor();
   assert.equal(await page.getByLabel('CNH', { exact: true }).inputValue(), 'CNH-NOVA-FICTICIA');
 
   await page.getByRole('link', { name: 'Preços', exact: true }).click();
-  const linhaTaxa = page.getByRole('row').filter({ hasText: taxa.nome });
-  await linhaTaxa.getByRole('button', { name: 'Editar' }).click();
+  const linhaTaxa = page.getByRole('region', { name: 'Tabela de taxas cadastradas', exact: true })
+    .getByRole('row').filter({ has: page.getByRole('cell', { name: taxa.nome, exact: true }) });
+  await linhaTaxa.getByRole('button', { name: `Editar taxa ${taxa.nome}`, exact: true }).click();
   await page.getByRole('alert').filter({ hasText: 'não pode ser editada' }).waitFor();
-  await linhaTaxa.getByRole('button', { name: 'Excluir' }).click();
+  await linhaTaxa.getByRole('button', { name: `Excluir taxa ${taxa.nome}`, exact: true }).click();
+  const exclusaoTaxa = page.getByRole('dialog', { name: 'Excluir taxa', exact: true });
+  await exclusaoTaxa.getByText(`Deseja excluir a taxa ${taxa.nome}?`, { exact: true }).waitFor();
+  await exclusaoTaxa.getByRole('button', { name: 'Excluir', exact: true }).click();
   await page.getByRole('alert').filter({ hasText: 'não pode ser excluída' }).waitFor();
   assert.deepEqual(erros, []);
   console.log(`J-03: prévia sem ocupação, replay idempotente, edição/ETag, troca, bloqueios em três módulos, teclado, contraste amostral e reflow a 320 px${extensao ? ', zoom nativo 200%' : ''}.`);

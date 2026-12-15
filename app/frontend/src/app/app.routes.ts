@@ -1,45 +1,45 @@
 import { Routes } from '@angular/router';
-import { authGuard } from './auth.guard';
-import type { AlugueisComponent } from './locacoes/alugueis.component';
-import type { FrotaComponent } from './frota.component';
-import type { PessoasComponent } from './pessoas.component';
-import type { PrecosComponent } from './precos.component';
+import { authGuard } from './sessao/auth.guard';
+import type { AlugueisComponent } from './modulos/locacoes/alugueis.component';
+import type { FrotaComponent } from './modulos/frota/frota.component';
+import type { PessoasComponent } from './modulos/pessoas/pessoas.component';
+import type { PrecosComponent } from './modulos/precos/precos.component';
 import { inject } from '@angular/core';
-import { SessaoService } from './sessao.service';
+import { SessaoService } from './sessao/sessao.service';
 
 export const routes: Routes = [
-  { path: 'login', loadComponent: () => import('./login.component').then(m => m.LoginComponent) },
-  { path: 'registro', loadComponent: () => import('./registro.component').then(m => m.RegistroComponent) },
+  { path: 'login', loadComponent: () => import('./modulos/acesso/login.component').then(m => m.LoginComponent) },
+  { path: 'registro', loadComponent: () => import('./modulos/acesso/registro.component').then(m => m.RegistroComponent) },
   {
     path: '',
     canActivateChild: [authGuard],
-    loadComponent: () => import('./layout-autenticado.component').then(m => m.LayoutAutenticadoComponent),
+    loadComponent: () => import('./layout/layout-autenticado.component').then(m => m.LayoutAutenticadoComponent),
     children: [
       {
         path: '', pathMatch: 'full', data: { saidaIntegrada: true },
         // Impede alcançar editores legados enquanto a revogação puder produzir efeitos.
         canDeactivate: [() => inject(SessaoService).faseSaida() === 'livre'],
-        loadComponent: () => import('./painel.component').then(m => m.PainelComponent),
+        loadComponent: () => import('./modulos/painel/painel.component').then(m => m.PainelComponent),
       },
       {
         path: 'frota', data: { saidaIntegrada: true },
         canDeactivate: [(componente: FrotaComponent) => componente.podeNavegar()],
-        loadComponent: () => import('./frota.component').then(m => m.FrotaComponent),
+        loadComponent: () => import('./modulos/frota/frota.component').then(m => m.FrotaComponent),
       },
       {
         path: 'pessoas', data: { saidaIntegrada: true },
         canDeactivate: [(componente: PessoasComponent) => componente.podeNavegar()],
-        loadComponent: () => import('./pessoas.component').then(m => m.PessoasComponent),
+        loadComponent: () => import('./modulos/pessoas/pessoas.component').then(m => m.PessoasComponent),
       },
       {
         path: 'precos', data: { saidaIntegrada: true },
         canDeactivate: [(componente: PrecosComponent) => componente.podeNavegar()],
-        loadComponent: () => import('./precos.component').then(m => m.PrecosComponent),
+        loadComponent: () => import('./modulos/precos/precos.component').then(m => m.PrecosComponent),
       },
       {
         path: 'alugueis', data: { saidaIntegrada: true },
         canDeactivate: [(componente: AlugueisComponent) => componente.podeSair()],
-        loadComponent: () => import('./locacoes/alugueis.component').then(m => m.AlugueisComponent),
+        loadComponent: () => import('./modulos/locacoes/alugueis.component').then(m => m.AlugueisComponent),
       },
     ],
   },
