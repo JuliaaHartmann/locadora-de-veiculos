@@ -162,6 +162,12 @@ Guard de rota melhora a navegação e não substitui a autorização da API. O i
 
 Listagens têm estados de carregando, vazio e erro, com filtros e paginação. Formulários exibem resumo e erros por campo, preservam foco e não dependem só de cor. Moeda em BRL e datas no fuso aprovado; o envio usa formato canônico. Estimativa e valor final são visualmente distintos, com quilômetros pendentes e caução separada.
 
+#### DT-26 — Organização por funcionalidades do frontend
+
+**Estrutura reorganizada e regressão geral verificada.** Acesso, Painel, Frota, Pessoas, Preços e Locações estão agrupados por funcionalidade em `app/frontend/src/app/modulos/`. Layout, Sessão e Compartilhados permanecem em pastas próprias. Templates, estilos, contratos locais e specs acompanham a funcionalidade; os transportes reutilizam `CadastrosService` onde aplicável. A sessão continua em memória, com a coordenação de saída compartilhada (DT-22); a fila de miniaturas permanece no escopo de Frota.
+
+A [change de reorganização](../openspec/changes/archive/2026-12-15-organizacao-frontend-testes/proposal.md) documenta o [desenho](../openspec/changes/archive/2026-12-15-organizacao-frontend-testes/design.md), os [critérios por etapa](../openspec/changes/archive/2026-12-15-organizacao-frontend-testes/tasks.md) e as [evidências de validação](../openspec/changes/archive/2026-12-15-organizacao-frontend-testes/evidencias.md). Complementa DT-01, DT-02, DT-14, DT-21, DT-22 e DT-23. As referências funcionais continuam sendo J-01 a J-05, CA-01 a CA-12 e RF-20. As verificações de rotas, aparência, acessibilidade e contratos e seus limites estão registrados na tarefa 6.1.
+
 ## 4. Modelo de dados, estados e concorrência
 
 ### 4.1 Convenções

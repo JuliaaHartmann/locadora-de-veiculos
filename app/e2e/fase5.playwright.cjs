@@ -214,12 +214,13 @@ async function jornada(contexto, origem, letra, worker) {
   await semFoto(`${prefixo}001`).waitFor();
   await miniatura(`${prefixo}003`).waitFor();
   assert.equal(await regiao.locator('th[scope=rowgroup][colspan="8"]').count(), 1);
-  assert.ok(await botao(linha(placaFoto), 'Editar').isEnabled());
+  const editarVeiculoComFoto = botao(linha(placaFoto), `Editar ${placaFoto}`);
+  assert.ok(await editarVeiculoComFoto.isEnabled());
   await p.unroute(rotaFoto, falharLeitura);
   await agrupar.press('Space');
   await miniatura(placaFoto).waitFor();
 
-  await acionar(botao(linha(placaFoto), 'Editar'));
+  await acionar(editarVeiculoComFoto);
   const img = p.getByRole('img', { name: `Foto do veículo ${placaFoto}` }).and(p.locator('img:not(app-foto-miniatura img)'));
   await img.waitFor();
   assert.match(await img.getAttribute('src'), /^blob:/);
@@ -249,13 +250,17 @@ async function jornada(contexto, origem, letra, worker) {
     return [...ctx.getImageData(0, 0, 1, 1).data];
   });
   assert.deepEqual(cor, [22, 101, 52, 255]);
-  await acionar(botao(linha(placaFoto), 'Editar'));
+  await acionar(editarVeiculoComFoto);
   await img.waitFor();
   await Promise.all([resposta(p, 'DELETE', foto, 204), acionar(botao(p, 'Remover foto'))]);
-  await mensagem(p, '[role=status]', 'Veículo sem foto.');
+  const secaoFoto = p.locator('section[aria-labelledby="titulo-foto"]');
+  await mensagem(secaoFoto, '[role=status]', /^Foto removida\.$/);
+  await secaoFoto.getByRole('status')
+    .and(secaoFoto.getByText('Veículo sem foto', { exact: true })).waitFor();
+  await img.waitFor({ state: 'hidden' });
   await acionar(botao(p, 'Cancelar'));
   await semFoto(placaFoto).waitFor();
-  await acionar(botao(linha(placaFoto), 'Editar'));
+  await acionar(editarVeiculoComFoto);
   await campo(p, 'Selecionar arquivo').setInputFiles(fotoAzul);
   await Promise.all([resposta(p, 'PUT', foto, 204), acionar(botao(p, 'Enviar foto'))]);
   await img.waitFor();
@@ -289,7 +294,7 @@ async function executar() {
     for (const [propria, outra] of [[a, b], [b, a]]) {
       assert.equal((await contexto.request.get(api + outra.rota, { headers: propria.auth })).status(), 404);
       assert.equal((await contexto.request.get(api + propria.rota, { headers: propria.auth })).status(), 200);
-      await acionar(propria.p.getByRole('navigation', { name: 'Navegação principal' }).getByRole('link', { name: 'Painel', exact: true }));
+      await acionar(propria.p.getByRole('navigation', { name: 'Navegação principal' }).getByRole('link', { name: 'Início', exact: true }));
       await acionar(botao(propria.p, 'Sair'));
       await propria.p.waitForURL('**/login');
       assert.equal((await contexto.request.get(api + propria.rota, { headers: propria.auth })).status(), 401);

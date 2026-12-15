@@ -1,0 +1,339 @@
+    <main class="quadro-operacional pessoas">
+      <p class="sobretitulo">Área administrativa</p>
+      <h1>Pessoas</h1>
+      <hr class="regua" aria-hidden="true">
+      <p class="introducao">Clientes PF/PJ, vínculos e condutores da empresa.</p>
+
+      <div role="tablist" aria-label="Cadastros de pessoas" class="abas flex flex-wrap" (keydown)="navegarAbas($event)">
+        @for (item of abas; track item.valor) {
+          <button type="button" role="tab" [id]="'aba-' + item.valor" aria-controls="painel-pessoas"
+            [attr.aria-selected]="aba() === item.valor" [attr.tabindex]="aba() === item.valor ? 0 : -1"
+            [attr.aria-disabled]="bloqueado() || null" (click)="trocarAba(item.valor)">
+            {{ item.rotulo }}
+          </button>
+        }
+      </div>
+
+      @if (faseSaida() === 'incerta') {
+        <div class="saida-incerta" role="alert">Não foi possível confirmar a revogação remota. Tente sair novamente ou entre de novo.</div>
+        <button type="button" class="compacto mb-4" (click)="reautenticar()">Entrar novamente</button>
+      }
+      <div class="aviso" [class.visivel]="aviso()">
+        @if (aviso()) { <svg lucideCheck aria-hidden="true" class="size-5 shrink-0"></svg> }
+        <p #avisoElemento class="foco-transicao" role="status" tabindex="-1">{{ aviso() }}</p>
+        @if (aviso()) {
+          <button type="button" class="acao" aria-label="Dispensar mensagem" (click)="dispensarAviso()"><svg lucideX aria-hidden="true"></svg></button>
+        }
+      </div>
+      <div #resumo id="resumo-pessoas" tabindex="-1" role="alert" class="resumo"
+        [hidden]="!temErros()">
+        <strong>Revise os dados informados.</strong>
+        <ul class="my-1 list-disc pl-5">
+          @for (mensagem of mensagensErro(); track $index) { <li>{{ mensagem }}</li> }
+        </ul>
+      </div>
+
+      <div id="painel-pessoas" role="tabpanel" [attr.aria-labelledby]="'aba-' + aba()">
+      @if (modo() === 'lista') {
+        <section class="quadro">
+          <div class="barra">
+            <h2 class="text-xl font-semibold">{{ aba() === 'clientes' ? 'Clientes' : 'Condutores' }} cadastrados</h2>
+            <button id="pessoas-cadastrar" type="button" class="primario" [disabled]="bloqueado()"
+              (click)="aba() === 'clientes' ? novoCliente() : novoCondutor()">Cadastrar</button>
+          </div>
+
+          @if (carregando()) {
+            <p class="p-6" role="status">Carregando cadastros…</p>
+          } @else if (erroConsulta()) {
+            <div class="p-6" role="alert">
+              <p>{{ erroConsulta() }}</p>
+              <button type="button" id="pessoas-tentar-consulta" [disabled]="bloqueado()" (click)="tentarConsulta()">Tentar novamente</button>
+            </div>
+          } @else {
+            @if (aba() === 'clientes') {
+              <div class="regiao-tabela" tabindex="0" role="region" aria-label="Tabela de clientes">
+                <table class="w-full border-collapse text-left">
+                  <thead><tr>
+                    <th scope="col">Código</th><th scope="col">Nome / tipo</th><th scope="col">Telefone</th>
+                    <th scope="col">Documentos</th><th scope="col">Ações</th>
+                  </tr></thead>
+                  <tbody>
+                    @for (cliente of clientes(); track cliente.id) {
+                      <tr>
+                        <td>{{ cliente.numeroExibicao }}</td>
+                         <td class="nome-pessoa"><strong>{{ cliente.nome }}</strong><span class="tipo-cliente">{{ cliente.tipo }}</span></td>
+                         <td class="whitespace-nowrap">{{ formatarTelefone(cliente.telefone) }}</td>
+                        <td class="documentos-cliente">
+                          @for (documento of documentos(cliente); track $index) { <span class="block">{{ documento }}</span> }
+                        </td>
+                         <td><div class="acoes-tabela whitespace-nowrap">
+                           <button type="button" class="acao dica-editar" [id]="'editar-' + cliente.id" [disabled]="bloqueado()"
+                             [attr.aria-label]="'Editar ' + cliente.nome" (click)="editarCliente(cliente.id)"><svg lucidePencil aria-hidden="true"></svg></button>
+                           <button type="button" class="acao perigo dica-excluir" [disabled]="bloqueado()"
+                             [attr.aria-label]="'Excluir ' + cliente.nome" (click)="pedirExclusao('cliente', cliente, $event)"><svg lucideTrash2 aria-hidden="true"></svg></button>
+                          @if (cliente.tipo === 'PF') {
+                             <button type="button" class="compacto" [id]="'vinculos-' + cliente.id" [disabled]="bloqueado()"
+                               [attr.aria-label]="'Vínculos PJ de ' + cliente.nome" (click)="abrirVinculos(cliente)">Vínculos PJ</button>
+                             <button type="button" class="compacto" [id]="'usar-' + cliente.id" [disabled]="bloqueado()"
+                               [attr.aria-label]="'Usar como condutor: ' + cliente.nome" (click)="usarComoCondutor(cliente)">Usar como condutor</button>
+                          }
+                         </div></td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <div class="regiao-tabela" tabindex="0" role="region" aria-label="Tabela de condutores">
+                <table class="tabela-acoes-duplas w-full border-collapse text-left">
+                  <thead><tr>
+                    <th scope="col">Código</th><th scope="col">Condutor</th><th scope="col">Cliente</th>
+                    <th scope="col">CPF</th><th scope="col">CNH</th><th scope="col">Validade</th>
+                    <th scope="col">Ações</th>
+                  </tr></thead>
+                  <tbody>
+                    @for (condutor of condutores(); track condutor.id) {
+                      <tr>
+                        <td>{{ condutor.numeroExibicao }}</td>
+                        <td class="nome-pessoa">{{ condutor.nome }}</td>
+                        <td class="nome-pessoa">{{ condutor.clienteNome }}</td>
+                        <td class="dados-condutor">{{ formatarDocumento(condutor.cpf) }}</td>
+                        <td class="dados-condutor">{{ condutor.cnh }}</td>
+                        <td class="dados-condutor">{{ condutor.validadeCnh.split('-').reverse().join('/') }}</td>
+                         <td><div class="acoes-tabela">
+                           <button type="button" class="acao dica-editar" [id]="'editar-' + condutor.id" [disabled]="bloqueado()"
+                             [attr.aria-label]="'Editar ' + condutor.nome" (click)="editarCondutor(condutor.id)"><svg lucidePencil aria-hidden="true"></svg></button>
+                           <button type="button" class="acao perigo dica-excluir" [disabled]="bloqueado()"
+                             [attr.aria-label]="'Excluir ' + condutor.nome" (click)="pedirExclusao('condutor', condutor, $event)"><svg lucideTrash2 aria-hidden="true"></svg></button>
+                         </div></td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+
+            @if (total() === 0) { <p class="barra" role="status">Nenhum registro encontrado.</p> }
+
+            <div class="barra paginacao">
+              <span>Página {{ pagina() }} · {{ total() }} {{ total() === 1 ? 'registro' : 'registros' }} · até 20 por página</span>
+              <div class="flex gap-2">
+                 <button type="button" id="pagina-anterior" (click)="paginar(-1)" [disabled]="bloqueado() || pagina() <= 1">Anterior</button>
+                 <button type="button" id="pagina-proxima" (click)="paginar(1)" [disabled]="bloqueado() || pagina() * 20 >= total()">Próxima</button>
+              </div>
+            </div>
+          }
+        </section>
+      }
+
+      @if (modo() === 'cliente') {
+        <section class="quadro editor" aria-labelledby="titulo-editor">
+          <div class="barra">
+            <h2 id="titulo-editor" class="foco-transicao" tabindex="-1">{{ editandoId() ? 'Editar' : 'Cadastrar' }} — cliente</h2>
+          </div>
+          <form class="grid gap-4 p-4" (input)="corrigirCampo($event)" (submit)="$event.preventDefault(); salvarCliente()" novalidate>
+            <fieldset [disabled]="bloqueado()"><legend>Identificação</legend><div class="campos">
+              <div class="grid gap-1">
+                <label for="cliente-tipo">Tipo</label>
+                <select id="cliente-tipo" [formField]="clienteForm.tipo" (change)="limparErro('cpf', 'rg', 'cnh', 'cnpj')">
+                  <option value="PF">PF</option>
+                  <option value="PJ">PJ</option>
+                </select>
+              </div>
+              <div class="grid gap-1">
+                <label for="cliente-nome">Nome</label>
+                <input id="cliente-nome" [formField]="clienteForm.nome"
+                  [attr.aria-invalid]="erros()['nome'] ? 'true' : null" [attr.aria-describedby]="descricaoErro('nome', 'cliente-nome')">
+                <small id="cliente-nome-erro" class="text-red-800">{{ erros()['nome'] }}</small>
+              </div>
+              @if (clienteModelo().tipo === 'PF') {
+                <div class="grid gap-1">
+                  <label for="cliente-cpf">CPF</label>
+                  <input id="cliente-cpf" [formField]="clienteForm.cpf"
+                    inputmode="numeric" [attr.aria-invalid]="erros()['cpf'] ? 'true' : null" [attr.aria-describedby]="descricaoErro('cpf', 'cliente-cpf')">
+                  <small id="cliente-cpf-erro" class="text-red-800">{{ erros()['cpf'] }}</small>
+                </div>
+                <div class="grid gap-1">
+                  <label for="cliente-rg">RG</label>
+                  <input id="cliente-rg" [formField]="clienteForm.rg"
+                    [attr.aria-invalid]="erros()['rg'] ? 'true' : null" [attr.aria-describedby]="descricaoErro('rg', 'cliente-rg')">
+                  <small id="cliente-rg-erro" class="text-red-800">{{ erros()['rg'] }}</small>
+                </div>
+                <div class="grid gap-1">
+                  <label for="cliente-cnh">CNH</label>
+                  <input id="cliente-cnh" [formField]="clienteForm.cnh"
+                    [attr.aria-invalid]="erros()['cnh'] ? 'true' : null" [attr.aria-describedby]="descricaoErro('cnh', 'cliente-cnh')">
+                  <small id="cliente-cnh-erro" class="text-red-800">{{ erros()['cnh'] }}</small>
+                </div>
+              } @else {
+                <div class="grid gap-1">
+                  <label for="cliente-cnpj">CNPJ</label>
+                  <input id="cliente-cnpj" [formField]="clienteForm.cnpj"
+                    inputmode="numeric" [attr.aria-invalid]="erros()['cnpj'] ? 'true' : null" [attr.aria-describedby]="descricaoErro('cnpj', 'cliente-cnpj')">
+                  <small id="cliente-cnpj-erro" class="text-red-800">{{ erros()['cnpj'] }}</small>
+                </div>
+              }
+              </div></fieldset>
+              <fieldset [disabled]="bloqueado()"><legend>Contato</legend><div class="campos">
+              <div class="grid gap-1">
+                <label for="cliente-telefone">Telefone</label>
+                <input id="cliente-telefone" [formField]="clienteForm.telefone"
+                  [attr.aria-invalid]="erros()['telefone'] ? 'true' : null" [attr.aria-describedby]="descricaoErro('telefone', 'cliente-telefone')">
+                <small id="cliente-telefone-erro" class="text-red-800">{{ erros()['telefone'] }}</small>
+              </div>
+              <div class="grid gap-1">
+                <label for="cliente-email">E-mail (opcional)</label>
+                <input id="cliente-email" type="email" [formField]="clienteForm.email"
+                  [attr.aria-invalid]="erros()['email'] ? 'true' : null" [attr.aria-describedby]="descricaoErro('email', 'cliente-email')">
+                <small id="cliente-email-erro" class="text-red-800">{{ erros()['email'] }}</small>
+              </div>
+              </div></fieldset>
+              <fieldset [disabled]="bloqueado()"><legend>Endereço</legend><div class="campos">
+              <div class="grid gap-1">
+                <label for="cliente-estado">Estado</label>
+                <input id="cliente-estado" [formField]="clienteForm.estado"
+                  [attr.aria-invalid]="erros()['endereco.estado'] ? 'true' : null" [attr.aria-describedby]="descricaoErro('endereco.estado', 'cliente-estado')">
+                <small id="cliente-estado-erro" class="text-red-800">{{ erros()['endereco.estado'] }}</small>
+              </div>
+              <div class="grid gap-1">
+                <label for="cliente-cidade">Cidade</label>
+                <input id="cliente-cidade" [formField]="clienteForm.cidade"
+                  [attr.aria-invalid]="erros()['endereco.cidade'] ? 'true' : null" [attr.aria-describedby]="descricaoErro('endereco.cidade', 'cliente-cidade')">
+                <small id="cliente-cidade-erro" class="text-red-800">{{ erros()['endereco.cidade'] }}</small>
+              </div>
+              <div class="grid gap-1">
+                <label for="cliente-bairro">Bairro</label>
+                <input id="cliente-bairro" [formField]="clienteForm.bairro"
+                  [attr.aria-invalid]="erros()['endereco.bairro'] ? 'true' : null" [attr.aria-describedby]="descricaoErro('endereco.bairro', 'cliente-bairro')">
+                <small id="cliente-bairro-erro" class="text-red-800">{{ erros()['endereco.bairro'] }}</small>
+              </div>
+              <div class="grid gap-1">
+                <label for="cliente-rua">Rua</label>
+                <input id="cliente-rua" [formField]="clienteForm.rua"
+                  [attr.aria-invalid]="erros()['endereco.rua'] ? 'true' : null" [attr.aria-describedby]="descricaoErro('endereco.rua', 'cliente-rua')">
+                <small id="cliente-rua-erro" class="text-red-800">{{ erros()['endereco.rua'] }}</small>
+              </div>
+              <div class="grid gap-1">
+                <label for="cliente-numero">Número</label>
+                <input id="cliente-numero" [formField]="clienteForm.numero"
+                  [attr.aria-invalid]="erros()['endereco.numero'] ? 'true' : null" [attr.aria-describedby]="descricaoErro('endereco.numero', 'cliente-numero')">
+                <small id="cliente-numero-erro" class="text-red-800">{{ erros()['endereco.numero'] }}</small>
+              </div>
+            </div></fieldset>
+            <p class="text-slate-600">Nenhuma consulta oficial de documentos é realizada.</p>
+            <div class="acoes-editor">
+              <button type="button" [disabled]="bloqueado()" (click)="cancelar()">Cancelar</button>
+              <button type="submit" class="primario" [disabled]="bloqueado()">Salvar cadastro</button>
+            </div>
+          </form>
+        </section>
+      }
+
+      @if (modo() === 'condutor') {
+        <section class="quadro editor" aria-labelledby="titulo-editor">
+          <div class="barra">
+            <h2 id="titulo-editor" class="foco-transicao" tabindex="-1">{{ editandoId() ? 'Editar' : 'Cadastrar' }} — condutor</h2>
+          </div>
+          <form class="grid gap-4 p-4" (input)="corrigirCampo($event)" (submit)="$event.preventDefault(); salvarCondutor()" novalidate>
+            <fieldset [disabled]="bloqueado()"><legend>Vínculo</legend><div class="campos">
+              <div class="grid gap-1">
+                <label for="condutor-cliente">Cliente vinculado</label>
+                <select id="condutor-cliente" [formField]="condutorForm.clienteId"
+                  [attr.aria-invalid]="erros()['clienteId'] ? 'true' : null" [attr.aria-describedby]="descricaoErro('clienteId', 'condutor-cliente')">
+                  <option value="">Selecione</option>
+                  @if (clienteOriginal() && !clienteOriginalAtivo()) {
+                    <option [value]="clienteOriginal()!.id">{{ clienteOriginal()!.nome }} (excluído)</option>
+                  }
+                  @for (cliente of clientesOpcoes(); track cliente.id) {
+                    <option [value]="cliente.id">{{ cliente.nome }} ({{ cliente.tipo }})</option>
+                  }
+                </select>
+                <small id="condutor-cliente-erro" class="text-red-800">{{ erros()['clienteId'] }}</small>
+              </div>
+              </div></fieldset>
+              <fieldset [disabled]="bloqueado()"><legend>Identificação</legend><div class="campos">
+              <div class="grid gap-1">
+                <label for="condutor-nome">Nome</label>
+                <input id="condutor-nome" [formField]="condutorForm.nome"
+                  [attr.aria-invalid]="erros()['nome'] ? 'true' : null" [attr.aria-describedby]="descricaoErro('nome', 'condutor-nome')">
+                <small id="condutor-nome-erro" class="text-red-800">{{ erros()['nome'] }}</small>
+              </div>
+              <div class="grid gap-1">
+                <label for="condutor-cpf">CPF</label>
+                <input id="condutor-cpf" [formField]="condutorForm.cpf"
+                  inputmode="numeric" [attr.aria-invalid]="erros()['cpf'] ? 'true' : null" [attr.aria-describedby]="descricaoErro('cpf', 'condutor-cpf')">
+                <small id="condutor-cpf-erro" class="text-red-800">{{ erros()['cpf'] }}</small>
+              </div>
+              <div class="grid gap-1">
+                <label for="condutor-cnh">CNH</label>
+                <input id="condutor-cnh" [formField]="condutorForm.cnh"
+                  [attr.aria-invalid]="erros()['cnh'] ? 'true' : null" [attr.aria-describedby]="descricaoErro('cnh', 'condutor-cnh')">
+                <small id="condutor-cnh-erro" class="text-red-800">{{ erros()['cnh'] }}</small>
+              </div>
+              <div class="grid gap-1">
+                <label for="condutor-validade">Validade da CNH</label>
+                <input id="condutor-validade" type="date" [formField]="condutorForm.validadeCnh"
+                  [attr.aria-invalid]="erros()['validadeCnh'] ? 'true' : null" [attr.aria-describedby]="descricaoErro('validadeCnh', 'condutor-validade')">
+                <small id="condutor-validade-erro" class="text-red-800">{{ erros()['validadeCnh'] }}</small>
+              </div>
+              </div></fieldset>
+              <fieldset [disabled]="bloqueado()"><legend>Contato</legend><div class="campos">
+              <div class="grid gap-1">
+                <label for="condutor-email">E-mail (opcional)</label>
+                <input id="condutor-email" type="email" [formField]="condutorForm.email"
+                  [attr.aria-invalid]="erros()['email'] ? 'true' : null" [attr.aria-describedby]="descricaoErro('email', 'condutor-email')">
+                <small id="condutor-email-erro" class="text-red-800">{{ erros()['email'] }}</small>
+              </div>
+              <div class="grid gap-1">
+                <label for="condutor-telefone">Telefone</label>
+                <input id="condutor-telefone" [formField]="condutorForm.telefone"
+                  [attr.aria-invalid]="erros()['telefone'] ? 'true' : null" [attr.aria-describedby]="descricaoErro('telefone', 'condutor-telefone')">
+                <small id="condutor-telefone-erro" class="text-red-800">{{ erros()['telefone'] }}</small>
+              </div>
+            </div></fieldset>
+            <p class="text-slate-600">Validade vencida não impede o cadastro; a elegibilidade é verificada na contratação.</p>
+            <div class="acoes-editor">
+              <button type="button" [disabled]="bloqueado()" (click)="cancelar()">Cancelar</button>
+              <button type="submit" class="primario" [disabled]="bloqueado()">Salvar cadastro</button>
+            </div>
+          </form>
+        </section>
+      }
+
+      @if (modo() === 'vinculos') {
+        <section class="quadro editor vinculos" aria-labelledby="titulo-editor">
+          <div class="barra">
+            <h2 id="titulo-editor" class="foco-transicao" tabindex="-1">Vínculos PJ — {{ editorVinculos.nome() }}</h2>
+          </div>
+          <form class="grid gap-4 p-4" (submit)="$event.preventDefault(); salvarVinculos()">
+            <fieldset [disabled]="bloqueado()"><legend>Clientes PJ</legend>
+            <div class="campos">
+              @for (pj of editorVinculos.opcoes(); track pj.id) {
+                <label class="opcao-pj">
+                  <input type="checkbox" [checked]="editorVinculos.selecionado(pj.id)" (change)="alternarVinculo(pj.id, $event)">
+                  <span>{{ pj.nome }}</span>
+                </label>
+              }
+            </div>
+            @if (editorVinculos.opcoes().length === 0) { <p>Nenhum cliente PJ cadastrado.</p> }
+            </fieldset>
+            <p class="text-slate-600">Desmarque um vínculo para removê-lo. Isto não altera o vínculo direto do condutor com o contratante.</p>
+            <div class="acoes-editor">
+              <button type="button" [disabled]="bloqueado()" (click)="cancelar()">Cancelar</button>
+              <button type="submit" class="primario" [disabled]="bloqueado()">Salvar vínculos</button>
+            </div>
+          </form>
+        </section>
+      }
+      </div>
+      <dialog #dialogo aria-labelledby="titulo-exclusao-pessoas" aria-describedby="registro-exclusao-pessoas historico-exclusao-pessoas"
+        (cancel)="$event.preventDefault(); fecharExclusao(false)" (keydown)="conterFoco($event, cancelarExclusao, confirmarExclusao)">
+        <h2 id="titulo-exclusao-pessoas">Excluir {{ exclusao()?.entidade }}</h2>
+        <p id="registro-exclusao-pessoas">Deseja excluir {{ exclusao()?.nome }}?</p>
+        <p id="historico-exclusao-pessoas">O histórico será preservado.</p>
+        <div class="acoes-editor">
+          <button #cancelarExclusao type="button" autofocus (click)="fecharExclusao(false)">Cancelar</button>
+          <button #confirmarExclusao type="button" class="excluir" (click)="fecharExclusao(true)">Excluir</button>
+        </div>
+      </dialog>
+    </main>
